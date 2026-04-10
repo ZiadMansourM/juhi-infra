@@ -1,0 +1,55 @@
+output "network_id" {
+  description = "Private network ID"
+  value       = hcloud_network.main.id
+}
+
+output "bastion_public_ipv4" {
+  description = "Reserved public IPv4 of bastion"
+  value       = data.hcloud_primary_ip.bastion.ip_address
+}
+
+output "nat_public_ipv4" {
+  description = "Reserved public IPv4 of NAT box"
+  value       = data.hcloud_primary_ip.nat.ip_address
+}
+
+output "nginx_public_ipv4" {
+  description = "Reserved public IPv4 of nginx ingress"
+  value       = data.hcloud_primary_ip.nginx.ip_address
+}
+
+output "bastion_private_ip" {
+  description = "Private IP of bastion"
+  value       = var.hcloud_server_bastion_ipv4_private_address
+}
+
+output "nginx_private_ip" {
+  description = "Private IP of nginx in edge subnet"
+  value       = var.hcloud_server_nginx_ipv4_private_address
+}
+
+output "nat_private_ip" {
+  description = "Private IP of NAT box"
+  value       = var.hcloud_server_nat_ipv4_private_address
+}
+
+output "bastet_app_01_private_ip" {
+  description = "Private IP of bastet-app-01"
+  value       = var.hcloud_server_app_ipv4_private_address
+}
+
+
+# output "ssh_bastion" {
+#   description = "SSH to bastion"
+#   value       = "ssh -i ~/.ssh/ziadmmhassanin root@${data.hcloud_primary_ip.bastion_ipv4.ip_address}"
+# }
+
+# output "ssh_app_01_via_bastion" {
+#   description = "SSH to bastet-app-01 via bastion"
+#   value       = "ssh -i ~/.ssh/ziadmmhassanin -J root@${data.hcloud_primary_ip.bastion_ipv4.ip_address} root@10.0.1.1"
+# }
+
+# output "ssh_nginx" {
+#   description = "SSH to nginx directly (public IP)"
+#   value       = "ssh -i ~/.ssh/ziadmmhassanin root@${data.hcloud_primary_ip.nginx_ipv4.ip_address}"
+# }
