@@ -1,10 +1,14 @@
+# ─── Cloud-init building blocks ──────────────────────────────────────────────
+# Each local is one concern. Composed per server role via cloudinit_config below.
+# cloud-init default merge REPLACES lists (write_files, runcmd). Parts after
+# the first must set merge_type to append lists instead of replacing them.
+
 locals {
-  # NAT server cloud-init (Ubuntu 24.04):
-  #   - /etc/sysctl.d/ persists ip_forward across reboots (loaded by systemd-sysctl at boot)
-  #   - iptables-persistent saves rules to /etc/iptables/rules.v4, loaded at boot by systemd
-  #   - applies immediately via runcmd — no reboot needed
-  #   - eth0 is the public interface on Hetzner servers
-  nat_user_data = <<-EOF
+  # ── NAT: IP forwarding + MASQUERADE ──────────────────────────────────────
+  # Enables the NAT box to forward private traffic to the internet.
+  # eth0 = public interface on Hetzner servers.
+  # iptables-persistent saves rules to /etc/iptables/rules.v4 for boot.
+  nat_setup = <<-EOF
     #cloud-config
     write_files:
       - path: /etc/sysctl.d/99-ip-forward.conf
@@ -17,68 +21,141 @@ locals {
       - netfilter-persistent save
   EOF
 
-  # Private server cloud-init (Ubuntu 24.04):
-  #   - default route via 10.0.0.1 (Hetzner's internal SDN router) — NOT pushed by DHCP
-  #   - DNS via Hetzner nameservers — private DHCP pushes no DNS servers
-  #   - interface name enp7s0 confirmed from running servers
-  #   - Docker + git for GitOps: GitHub Actions SSHes in and runs docker compose up
-  #   - optional password auth (toggle via private_server_password_auth_enabled)
-  private_server_user_data = <<-EOF
+  # ── Default route for private servers ────────────────────────────────────
+  # Adds 0.0.0.0/0 → 10.0.0.1 (SDN router) so internet-bound packets leave
+  # the server. Without this, kernel drops anything outside 10.0.0.0/16.
+  # enp7s0 = private interface name on Hetzner cloud servers.
+  # Hetzner already configures DHCP via its own networkd file — we only add
+  # the static gateway to avoid duplicate DHCP routes.
+  private_default_route = <<-EOF
+    #cloud-config
+    write_files:
+      - path: /etc/systemd/network/10-enp7s0.network
+        append: true
+        content: |
+          [Match]
+          Name=enp7s0
+
+          [Route]
+          Gateway=10.0.0.1
+          Destination=0.0.0.0/0
+    runcmd:
+      - systemctl restart systemd-networkd
+  EOF
+
+  # ── Global DNS for private servers ───────────────────────────────────────
+  # Hetzner private DHCP does NOT push DNS. Set globally:
+  #   Primary   → self-hosted Unbound (10.0.3.1)
+  #   Fallback  → Hetzner public DNS (reachable once NAT is up)
+  private_dns = <<-EOF
+    #cloud-config
+    write_files:
+      - path: /etc/systemd/resolved.conf
+        content: |
+          [Resolve]
+          DNS=10.0.3.1
+          FallbackDNS=185.12.64.2 185.12.64.1
+    runcmd:
+      - systemctl restart systemd-resolved
+  EOF
+
+  # ── Docker + tools ──────────────────────────────────────────────────────
+  # Docker + Compose + git for GitOps (GitHub Actions SSHes in → docker compose up)
+  # May move to Ansible — kept here as optional cloud-init part.
+  docker_setup = <<-EOF
     #cloud-config
     packages:
       - docker.io
       - docker-compose-plugin
       - git
-    %{if var.private_server_password_auth_enabled}
+    runcmd:
+      - systemctl enable --now docker
+      - mkdir -p /opt/apps
+  EOF
+
+  # ── Password auth (temporary access to private servers) ─────────────────
+  password_auth = <<-EOF
+    #cloud-config
     chpasswd:
       list: |
         root:${var.private_server_root_password}
       expire: false
     ssh_pwauth: true
-    %{endif}
-    write_files:
-      - path: /etc/systemd/network/10-enp7s0.network
-        content: |
-          [Match]
-          Name=enp7s0
-
-          [Network]
-          DHCP=yes
-          Gateway=10.0.0.1
-        append: true
-      - path: /etc/systemd/resolved.conf
-        content: |
-          [Resolve]
-          DNS=185.12.64.2 185.12.64.1
-          FallbackDNS=8.8.8.8
-        append: true
-    runcmd:
-      - systemctl restart systemd-networkd
-      - systemctl restart systemd-resolved
-      - systemctl enable --now docker
-      - mkdir -p /opt/apps
-  EOF
-
-  # Nginx ingress cloud-init (Ubuntu 24.04):
-  #   - has public IP so gets DNS + default route from public DHCP — no static route needed
-  #   - Docker + Docker Compose for running nginx via GitOps
-  nginx_user_data = <<-EOF
-    #cloud-config
-    packages:
-      - docker.io
-      - docker-compose-plugin
-    runcmd:
-      - systemctl enable --now docker
-      - mkdir -p /opt/apps/nginx
   EOF
 }
 
-# # Route internet-bound traffic from private servers through the NAT box
-# resource "hcloud_network_route" "nat" {
-#   network_id  = hcloud_network.main.id
-#   destination = "0.0.0.0/0"
-#   gateway     = hcloud_server.nat.ipv4_address
-# }
+# ─── Composed cloud-init per server role ───────────────────────────────────
+# cloudinit_config merges multiple #cloud-config parts into one user_data.
+# Part order matters — runcmd arrays merge in sequence.
+
+data "cloudinit_config" "nat" {
+  gzip          = false
+  base64_encode = false
+
+  part {
+    content_type = "text/cloud-config"
+    content      = local.nat_setup
+  }
+}
+
+data "cloudinit_config" "private_server" {
+  gzip          = false
+  base64_encode = false
+
+  part {
+    content_type = "text/cloud-config"
+    content      = local.private_default_route
+  }
+
+  part {
+    content_type = "text/cloud-config"
+    merge_type   = "list(append)+dict(no_replace,recurse_list)+str(append)"
+    content      = local.private_dns
+  }
+
+  # dynamic "part" {
+  #   for_each = var.private_server_password_auth_enabled ? [1] : []
+  #   content {
+  #     content_type = "text/cloud-config"
+  #     merge_type   = "list(append)+dict(no_replace,recurse_list)+str(append)"
+  #     content      = local.password_auth
+  #   }
+  # }
+
+  # Uncomment to install Docker via cloud-init (or handle via Ansible instead)
+  # part {
+  #   content_type = "text/cloud-config"
+  #   merge_type   = "list(append)+dict(no_replace,recurse_list)+str(append)"
+  #   content      = local.docker_setup
+  # }
+}
+
+data "cloudinit_config" "nginx" {
+  gzip          = false
+  base64_encode = false
+
+  part {
+    content_type = "text/cloud-config"
+    content      = local.docker_setup
+  }
+
+  part {
+    content_type = "text/cloud-config"
+    merge_type   = "list(append)+dict(no_replace,recurse_list)+str(append)"
+    content      = <<-EOF
+      #cloud-config
+      runcmd:
+        - mkdir -p /opt/apps/nginx
+    EOF
+  }
+}
+
+# Route internet-bound traffic from private servers through the NAT box
+resource "hcloud_network_route" "nat" {
+  network_id  = hcloud_network.main.id
+  destination = "0.0.0.0/0"
+  gateway     = var.hcloud_server_nat_ipv4_private_address
+}
 
 # Bastion — edge subnet, reserved public IP
 resource "hcloud_server" "bastion" {
@@ -116,7 +193,7 @@ resource "hcloud_server" "nat" {
   image       = "ubuntu-24.04"
   location    = "nbg1"
   ssh_keys    = [hcloud_ssh_key.default.id]
-  # user_data   = local.nat_user_data
+  user_data   = data.cloudinit_config.nat.rendered
 
   labels = {
     project = "bastet"
@@ -146,7 +223,7 @@ resource "hcloud_server" "ingress" {
   image       = "ubuntu-24.04"
   location    = "nbg1"
   ssh_keys    = [hcloud_ssh_key.default.id]
-  # user_data   = local.nginx_user_data
+  # user_data   = data.cloudinit_config.nginx.rendered
 
   labels = {
     project = "bastet"
@@ -176,7 +253,7 @@ resource "hcloud_server" "bastet_app_01" {
   image       = "ubuntu-24.04"
   location    = "nbg1"
   ssh_keys    = [hcloud_ssh_key.default.id]
-  # user_data   = local.private_server_user_data
+  user_data   = data.cloudinit_config.private_server.rendered
 
   labels = {
     project = "bastet"
@@ -197,7 +274,7 @@ resource "hcloud_server" "bastet_app_01" {
 
   depends_on = [
     hcloud_network_subnet.app,
-    # hcloud_network_route.nat,
+    hcloud_network_route.nat,
   ]
 }
 
@@ -208,7 +285,7 @@ resource "hcloud_server" "bastet_pg_01" {
   image       = "ubuntu-24.04"
   location    = "nbg1"
   ssh_keys    = [hcloud_ssh_key.default.id]
-  # user_data   = local.private_server_user_data
+  user_data   = data.cloudinit_config.private_server.rendered
 
   labels = {
     project = "bastet"
@@ -229,6 +306,6 @@ resource "hcloud_server" "bastet_pg_01" {
 
   depends_on = [
     hcloud_network_subnet.data,
-    # hcloud_network_route.nat,
+    hcloud_network_route.nat,
   ]
 }

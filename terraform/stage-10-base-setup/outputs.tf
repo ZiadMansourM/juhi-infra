@@ -38,6 +38,21 @@ output "bastet_app_01_private_ip" {
   value       = var.hcloud_server_app_ipv4_private_address
 }
 
+output "debug_cloudinit_nat" {
+  description = "Rendered cloud-init for NAT server"
+  value       = data.cloudinit_config.nat.rendered
+}
+
+output "debug_cloudinit_private_server" {
+  description = "Rendered cloud-init for private servers"
+  value       = data.cloudinit_config.private_server.rendered
+}
+
+output "debug_cloudinit_nginx" {
+  description = "Rendered cloud-init for nginx/ingress"
+  value       = data.cloudinit_config.nginx.rendered
+}
+
 
 # output "ssh_bastion" {
 #   description = "SSH to bastion"
