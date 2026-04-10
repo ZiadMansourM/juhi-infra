@@ -22,12 +22,20 @@ locals {
   #   - DNS via Hetzner nameservers — private DHCP pushes no DNS servers
   #   - interface name enp7s0 confirmed from running servers
   #   - Docker + git for GitOps: GitHub Actions SSHes in and runs docker compose up
+  #   - optional password auth (toggle via private_server_password_auth_enabled)
   private_server_user_data = <<-EOF
     #cloud-config
     packages:
       - docker.io
       - docker-compose-plugin
       - git
+    %{if var.private_server_password_auth_enabled}
+    chpasswd:
+      list: |
+        root:${var.private_server_root_password}
+      expire: false
+    ssh_pwauth: true
+    %{endif}
     write_files:
       - path: /etc/systemd/network/10-enp7s0.network
         content: |
