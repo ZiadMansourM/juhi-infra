@@ -13,9 +13,9 @@ output "nat_public_ipv4" {
   value       = data.hcloud_primary_ip.nat.ip_address
 }
 
-output "nginx_public_ipv4" {
-  description = "Reserved public IPv4 of nginx ingress"
-  value       = data.hcloud_primary_ip.nginx.ip_address
+output "ingress_public_ipv4" {
+  description = "Reserved public IPv4 of ingress server"
+  value       = data.hcloud_primary_ip.ingress.ip_address
 }
 
 output "bastion_private_ip" {
@@ -23,9 +23,9 @@ output "bastion_private_ip" {
   value       = var.hcloud_server_bastion_ipv4_private_address
 }
 
-output "nginx_private_ip" {
-  description = "Private IP of nginx in edge subnet"
-  value       = var.hcloud_server_nginx_ipv4_private_address
+output "ingress_private_ip" {
+  description = "Private IP of ingress server in edge subnet"
+  value       = var.hcloud_server_ingress_ipv4_private_address
 }
 
 output "nat_private_ip" {

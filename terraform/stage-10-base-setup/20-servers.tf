@@ -73,12 +73,12 @@ locals {
   EOF
 }
 
-# Route internet-bound traffic from private servers through the NAT box
-resource "hcloud_network_route" "nat" {
-  network_id  = hcloud_network.main.id
-  destination = "0.0.0.0/0"
-  gateway     = hcloud_server.nat.ipv4_address
-}
+# # Route internet-bound traffic from private servers through the NAT box
+# resource "hcloud_network_route" "nat" {
+#   network_id  = hcloud_network.main.id
+#   destination = "0.0.0.0/0"
+#   gateway     = hcloud_server.nat.ipv4_address
+# }
 
 # Bastion — edge subnet, reserved public IP
 resource "hcloud_server" "bastion" {
@@ -97,7 +97,7 @@ resource "hcloud_server" "bastion" {
 
   public_net {
     ipv4_enabled = true
-    ipv4         = data.hcloud_primary_ip.bastion_ipv4.id
+    ipv4         = data.hcloud_primary_ip.bastion.id
     ipv6_enabled = false
   }
 
@@ -116,7 +116,7 @@ resource "hcloud_server" "nat" {
   image       = "ubuntu-24.04"
   location    = "nbg1"
   ssh_keys    = [hcloud_ssh_key.default.id]
-  user_data   = local.nat_user_data
+  # user_data   = local.nat_user_data
 
   labels = {
     project = "bastet"
@@ -127,7 +127,7 @@ resource "hcloud_server" "nat" {
 
   public_net {
     ipv4_enabled = true
-    ipv4         = data.hcloud_primary_ip.nat_ipv4.id
+    ipv4         = data.hcloud_primary_ip.nat.id
     ipv6_enabled = false
   }
 
@@ -139,31 +139,31 @@ resource "hcloud_server" "nat" {
   depends_on = [hcloud_network_subnet.edge]
 }
 
-# nginx — edge subnet, reserved public IP
-resource "hcloud_server" "nginx" {
-  name        = "nginx"
+# ingress — edge subnet, reserved public IP
+resource "hcloud_server" "ingress" {
+  name        = "ingress"
   server_type = "cx23"
   image       = "ubuntu-24.04"
   location    = "nbg1"
   ssh_keys    = [hcloud_ssh_key.default.id]
-  user_data   = local.nginx_user_data
+  # user_data   = local.nginx_user_data
 
   labels = {
     project = "bastet"
     env     = "playground"
     subnet  = "edge"
-    role    = "nginx"
+    role    = "ingress"
   }
 
   public_net {
     ipv4_enabled = true
-    ipv4         = data.hcloud_primary_ip.nginx_ipv4.id
+    ipv4         = data.hcloud_primary_ip.ingress.id
     ipv6_enabled = false
   }
 
   network {
     network_id = hcloud_network.main.id
-    ip         = var.hcloud_server_nginx_ipv4_private_address
+    ip         = var.hcloud_server_ingress_ipv4_private_address
   }
 
   depends_on = [hcloud_network_subnet.edge]
@@ -176,7 +176,7 @@ resource "hcloud_server" "bastet_app_01" {
   image       = "ubuntu-24.04"
   location    = "nbg1"
   ssh_keys    = [hcloud_ssh_key.default.id]
-  user_data   = local.private_server_user_data
+  # user_data   = local.private_server_user_data
 
   labels = {
     project = "bastet"
@@ -197,6 +197,38 @@ resource "hcloud_server" "bastet_app_01" {
 
   depends_on = [
     hcloud_network_subnet.app,
-    hcloud_network_route.nat,
+    # hcloud_network_route.nat,
+  ]
+}
+
+# bastet-pg-01 — data subnet, no public IP
+resource "hcloud_server" "bastet_pg_01" {
+  name        = "bastet-pg-01"
+  server_type = "cx23"
+  image       = "ubuntu-24.04"
+  location    = "nbg1"
+  ssh_keys    = [hcloud_ssh_key.default.id]
+  # user_data   = local.private_server_user_data
+
+  labels = {
+    project = "bastet"
+    env     = "playground"
+    subnet  = "data"
+    role    = "postgres"
+  }
+
+  public_net {
+    ipv4_enabled = false
+    ipv6_enabled = false
+  }
+
+  network {
+    network_id = hcloud_network.main.id
+    ip         = var.hcloud_server_pg_ipv4_private_address
+  }
+
+  depends_on = [
+    hcloud_network_subnet.data,
+    # hcloud_network_route.nat,
   ]
 }

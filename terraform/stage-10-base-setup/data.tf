@@ -7,6 +7,6 @@ data "hcloud_primary_ip" "nat" {
   name = "nat"
 }
 
-data "hcloud_primary_ip" "nginx" {
-  name = "nginx"
+data "hcloud_primary_ip" "ingress" {
+  name = "ingress"
 }

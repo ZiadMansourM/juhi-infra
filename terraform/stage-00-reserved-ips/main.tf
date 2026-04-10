@@ -28,9 +28,9 @@ resource "hcloud_primary_ip" "nat_ipv4" {
   }
 }
 
-# Reserved primary IP for nginx ingress — stable public IP for HTTP traffic
-resource "hcloud_primary_ip" "nginx_ipv4" {
-  name          = "nginx"
+# Reserved primary IP for ingress node — stable public IP for HTTP traffic
+resource "hcloud_primary_ip" "ingress_ipv4" {
+  name          = "ingress"
   location      = "nbg1"
   type          = "ipv4"
   assignee_type = "server"
@@ -39,6 +39,6 @@ resource "hcloud_primary_ip" "nginx_ipv4" {
   labels = {
     project = "bastet"
     env     = "playground"
-    role    = "nginx"
+    role    = "ingress"
   }
 }

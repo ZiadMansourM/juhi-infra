@@ -22,8 +22,8 @@ variable "hcloud_server_nat_ipv4_private_address" {
   default     = "10.0.10.20"
 }
 
-variable "hcloud_server_nginx_ipv4_private_address" {
-  description = "Private IPv4 address for the nginx ingress server"
+variable "hcloud_server_ingress_ipv4_private_address" {
+  description = "Private IPv4 address for the ingress server"
   type        = string
   default     = "10.0.10.30"
 }
@@ -32,6 +32,12 @@ variable "hcloud_server_app_ipv4_private_address" {
   description = "Private IPv4 address for the application server"
   type        = string
   default     = "10.0.1.1"
+}
+
+variable "hcloud_server_pg_ipv4_private_address" {
+  description = "Private IPv4 address for the PostgreSQL server"
+  type        = string
+  default     = "10.0.2.1"
 }
 
 variable "private_server_password_auth_enabled" {
