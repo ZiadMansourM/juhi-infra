@@ -82,6 +82,21 @@ locals {
       expire: false
     ssh_pwauth: true
   EOF
+
+  # ── DNS config for the DNS server itself ──────────────────────────────────
+  # Cannot use itself (10.0.3.1) as primary DNS before Unbound is running.
+  # Uses Hetzner public DNS only at boot. Once Ansible installs Unbound,
+  # /etc/resolv.conf is rewritten to 127.0.0.1.
+  dns_server_dns = <<-EOF
+    #cloud-config
+    write_files:
+      - path: /etc/systemd/resolved.conf
+        content: |
+          [Resolve]
+          DNS=185.12.64.2 185.12.64.1
+    runcmd:
+      - systemctl restart systemd-resolved
+  EOF
 }
 
 # ─── Composed cloud-init per server role ───────────────────────────────────
@@ -147,6 +162,22 @@ data "cloudinit_config" "nginx" {
       runcmd:
         - mkdir -p /opt/apps/nginx
     EOF
+  }
+}
+
+data "cloudinit_config" "dns_server" {
+  gzip          = false
+  base64_encode = false
+
+  part {
+    content_type = "text/cloud-config"
+    content      = local.private_default_route
+  }
+
+  part {
+    content_type = "text/cloud-config"
+    merge_type   = "list(append)+dict(no_replace,recurse_list)+str(append)"
+    content      = local.dns_server_dns
   }
 }
 
@@ -306,6 +337,38 @@ resource "hcloud_server" "bastet_pg_01" {
 
   depends_on = [
     hcloud_network_subnet.data,
+    hcloud_network_route.nat,
+  ]
+}
+
+# bastet-dns-01 — platform subnet, no public IP
+resource "hcloud_server" "bastet_dns_01" {
+  name        = "bastet-dns-01"
+  server_type = "cx23"
+  image       = "ubuntu-24.04"
+  location    = "nbg1"
+  ssh_keys    = [hcloud_ssh_key.default.id]
+  user_data   = data.cloudinit_config.dns_server.rendered
+
+  labels = {
+    project = "bastet"
+    env     = "playground"
+    subnet  = "platform"
+    role    = "dns"
+  }
+
+  public_net {
+    ipv4_enabled = false
+    ipv6_enabled = false
+  }
+
+  network {
+    network_id = hcloud_network.main.id
+    ip         = var.hcloud_server_dns_ipv4_private_address
+  }
+
+  depends_on = [
+    hcloud_network_subnet.platform,
     hcloud_network_route.nat,
   ]
 }

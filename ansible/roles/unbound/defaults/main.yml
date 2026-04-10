@@ -1,0 +1,25 @@
+---
+unbound_listen_interface: "0.0.0.0"
+unbound_listen_port: 53
+unbound_access_control: "10.0.0.0/16 allow"
+
+# Upstream forwarders for non-local queries (Hetzner public DNS)
+unbound_forwarders:
+  - 185.12.64.2
+  - 185.12.64.1
+
+# Internal DNS zone and A records
+unbound_domain: "server.bastet.sreboy.com"
+unbound_local_records:
+  - name: "pg.server.bastet.sreboy.com"
+    ip: "10.0.2.1"
+  - name: "app.server.bastet.sreboy.com"
+    ip: "10.0.1.1"
+  - name: "ingress.server.bastet.sreboy.com"
+    ip: "10.0.10.30"
+  - name: "nat.server.bastet.sreboy.com"
+    ip: "10.0.10.20"
+  - name: "bastion.server.bastet.sreboy.com"
+    ip: "10.0.10.1"
+  - name: "dns.server.bastet.sreboy.com"
+    ip: "10.0.3.1"

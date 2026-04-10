@@ -1,0 +1,35 @@
+---
+- name: Install unbound
+  apt:
+    name: unbound
+    state: present
+    update_cache: yes
+
+- name: Deploy unbound configuration
+  template:
+    src: unbound.conf.j2
+    dest: /etc/unbound/unbound.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: restart unbound
+
+- name: Disable systemd-resolved (conflicts with unbound on port 53)
+  systemd:
+    name: systemd-resolved
+    state: stopped
+    enabled: false
+
+- name: Point resolv.conf to localhost (unbound)
+  copy:
+    content: "nameserver 127.0.0.1\n"
+    dest: /etc/resolv.conf
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Enable and start unbound
+  systemd:
+    name: unbound
+    state: started
+    enabled: true

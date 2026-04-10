@@ -40,6 +40,12 @@ variable "hcloud_server_pg_ipv4_private_address" {
   default     = "10.0.2.1"
 }
 
+variable "hcloud_server_dns_ipv4_private_address" {
+  description = "Private IPv4 address for the DNS server"
+  type        = string
+  default     = "10.0.3.1"
+}
+
 variable "private_server_password_auth_enabled" {
   description = "Enable password authentication on private/internal servers"
   type        = bool

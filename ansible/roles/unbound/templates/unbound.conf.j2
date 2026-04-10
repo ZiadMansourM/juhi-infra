@@ -1,0 +1,22 @@
+# Managed by Ansible — do not edit manually
+server:
+    interface: {{ unbound_listen_interface }}
+    port: {{ unbound_listen_port }}
+
+    access-control: 127.0.0.0/8 allow
+    access-control: {{ unbound_access_control }}
+
+    # Internal A records for {{ unbound_domain }}
+    local-zone: "{{ unbound_domain }}." static
+{% for record in unbound_local_records %}
+    local-data: "{{ record.name }}. IN A {{ record.ip }}"
+{% endfor %}
+
+    verbosity: 1
+
+# Forward all non-local queries upstream
+forward-zone:
+    name: "."
+{% for fwd in unbound_forwarders %}
+    forward-addr: {{ fwd }}
+{% endfor %}
