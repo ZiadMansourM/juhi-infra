@@ -43,11 +43,10 @@ locals {
       - systemctl restart systemd-networkd
   EOF
 
-  # ── Global DNS for private servers ───────────────────────────────────────
-  # Hetzner private DHCP does NOT push DNS. Set globally:
-  #   Primary   → self-hosted Unbound (10.0.3.1)
-  #   Fallback  → Hetzner public DNS (reachable once NAT is up)
-  private_dns = <<-EOF
+  # ── Global DNS ───────────────────────────────────────────────────────────
+  # All servers resolve via self-hosted Unbound (10.0.3.1).
+  # Fallback → Hetzner public DNS.
+  internal_dns = <<-EOF
     #cloud-config
     write_files:
       - path: /etc/systemd/resolved.conf
@@ -57,30 +56,6 @@ locals {
           FallbackDNS=185.12.64.2 185.12.64.1
     runcmd:
       - systemctl restart systemd-resolved
-  EOF
-
-  # ── Docker + tools ──────────────────────────────────────────────────────
-  # Docker + Compose + git for GitOps (GitHub Actions SSHes in → docker compose up)
-  # May move to Ansible — kept here as optional cloud-init part.
-  docker_setup = <<-EOF
-    #cloud-config
-    packages:
-      - docker.io
-      - docker-compose-plugin
-      - git
-    runcmd:
-      - systemctl enable --now docker
-      - mkdir -p /opt/apps
-  EOF
-
-  # ── Password auth (temporary access to private servers) ─────────────────
-  password_auth = <<-EOF
-    #cloud-config
-    chpasswd:
-      list: |
-        root:${var.private_server_root_password}
-      expire: false
-    ssh_pwauth: true
   EOF
 
   # ── DNS config for the DNS server itself ──────────────────────────────────
@@ -111,6 +86,12 @@ data "cloudinit_config" "nat" {
     content_type = "text/cloud-config"
     content      = local.nat_setup
   }
+
+  part {
+    content_type = "text/cloud-config"
+    merge_type   = "list(append)+dict(no_replace,recurse_list)+str(append)"
+    content      = local.internal_dns
+  }
 }
 
 data "cloudinit_config" "private_server" {
@@ -125,43 +106,28 @@ data "cloudinit_config" "private_server" {
   part {
     content_type = "text/cloud-config"
     merge_type   = "list(append)+dict(no_replace,recurse_list)+str(append)"
-    content      = local.private_dns
+    content      = local.internal_dns
   }
 
-  # dynamic "part" {
-  #   for_each = var.private_server_password_auth_enabled ? [1] : []
-  #   content {
-  #     content_type = "text/cloud-config"
-  #     merge_type   = "list(append)+dict(no_replace,recurse_list)+str(append)"
-  #     content      = local.password_auth
-  #   }
-  # }
-
-  # Uncomment to install Docker via cloud-init (or handle via Ansible instead)
-  # part {
-  #   content_type = "text/cloud-config"
-  #   merge_type   = "list(append)+dict(no_replace,recurse_list)+str(append)"
-  #   content      = local.docker_setup
-  # }
 }
 
-data "cloudinit_config" "nginx" {
+data "cloudinit_config" "bastion" {
   gzip          = false
   base64_encode = false
 
   part {
     content_type = "text/cloud-config"
-    content      = local.docker_setup
+    content      = local.internal_dns
   }
+}
+
+data "cloudinit_config" "ingress" {
+  gzip          = false
+  base64_encode = false
 
   part {
     content_type = "text/cloud-config"
-    merge_type   = "list(append)+dict(no_replace,recurse_list)+str(append)"
-    content      = <<-EOF
-      #cloud-config
-      runcmd:
-        - mkdir -p /opt/apps/nginx
-    EOF
+    content      = local.internal_dns
   }
 }
 
@@ -190,11 +156,12 @@ resource "hcloud_network_route" "nat" {
 
 # Bastion — edge subnet, reserved public IP
 resource "hcloud_server" "bastion" {
-  name        = "bastion"
+  name        = "bastion.server.bastet.sreboy.com"
   server_type = "cx23"
   image       = "ubuntu-24.04"
   location    = "nbg1"
   ssh_keys    = [hcloud_ssh_key.default.id]
+  user_data   = data.cloudinit_config.bastion.rendered
 
   labels = {
     project = "bastet"
@@ -219,7 +186,7 @@ resource "hcloud_server" "bastion" {
 
 # NAT box — edge subnet, public IP
 resource "hcloud_server" "nat" {
-  name        = "nat"
+  name        = "nat.server.bastet.sreboy.com"
   server_type = "cx23"
   image       = "ubuntu-24.04"
   location    = "nbg1"
@@ -249,12 +216,12 @@ resource "hcloud_server" "nat" {
 
 # ingress — edge subnet, reserved public IP
 resource "hcloud_server" "ingress" {
-  name        = "ingress"
+  name        = "ingress.server.bastet.sreboy.com"
   server_type = "cx23"
   image       = "ubuntu-24.04"
   location    = "nbg1"
   ssh_keys    = [hcloud_ssh_key.default.id]
-  # user_data   = data.cloudinit_config.nginx.rendered
+  user_data   = data.cloudinit_config.ingress.rendered
 
   labels = {
     project = "bastet"
@@ -279,7 +246,7 @@ resource "hcloud_server" "ingress" {
 
 # bastet-app-01 — app subnet, no public IP
 resource "hcloud_server" "bastet_app_01" {
-  name        = "bastet-app-01"
+  name        = "app.server.bastet.sreboy.com"
   server_type = "cx23"
   image       = "ubuntu-24.04"
   location    = "nbg1"
@@ -311,7 +278,7 @@ resource "hcloud_server" "bastet_app_01" {
 
 # bastet-pg-01 — data subnet, no public IP
 resource "hcloud_server" "bastet_pg_01" {
-  name        = "bastet-pg-01"
+  name        = "pg.server.bastet.sreboy.com"
   server_type = "cx23"
   image       = "ubuntu-24.04"
   location    = "nbg1"
@@ -343,7 +310,7 @@ resource "hcloud_server" "bastet_pg_01" {
 
 # bastet-dns-01 — platform subnet, no public IP
 resource "hcloud_server" "bastet_dns_01" {
-  name        = "bastet-dns-01"
+  name        = "dns.server.bastet.sreboy.com"
   server_type = "cx23"
   image       = "ubuntu-24.04"
   location    = "nbg1"

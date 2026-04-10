@@ -45,15 +45,3 @@ variable "hcloud_server_dns_ipv4_private_address" {
   type        = string
   default     = "10.0.3.1"
 }
-
-variable "private_server_password_auth_enabled" {
-  description = "Enable password authentication on private/internal servers"
-  type        = bool
-  default     = true
-}
-
-variable "private_server_root_password" {
-  description = "Root password for private/internal servers (only used when password auth is enabled)"
-  type        = string
-  sensitive   = true
-}

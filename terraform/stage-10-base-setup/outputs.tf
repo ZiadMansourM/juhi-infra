@@ -43,6 +43,11 @@ output "bastet_dns_01_private_ip" {
   value       = var.hcloud_server_dns_ipv4_private_address
 }
 
+output "debug_cloudinit_bastion" {
+  description = "Rendered cloud-init for bastion"
+  value       = data.cloudinit_config.bastion.rendered
+}
+
 output "debug_cloudinit_nat" {
   description = "Rendered cloud-init for NAT server"
   value       = data.cloudinit_config.nat.rendered
@@ -53,9 +58,9 @@ output "debug_cloudinit_private_server" {
   value       = data.cloudinit_config.private_server.rendered
 }
 
-output "debug_cloudinit_nginx" {
-  description = "Rendered cloud-init for nginx/ingress"
-  value       = data.cloudinit_config.nginx.rendered
+output "debug_cloudinit_ingress" {
+  description = "Rendered cloud-init for ingress"
+  value       = data.cloudinit_config.ingress.rendered
 }
 
 output "debug_cloudinit_dns_server" {
